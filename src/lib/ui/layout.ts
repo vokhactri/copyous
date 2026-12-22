@@ -16,6 +16,9 @@ export class FitConstraint extends Clutter.Constraint {
 	private _x: number = 0;
 	private _y: number = 0;
 
+	/** Bottom edge to use instead of y if the actor does not fit below y */
+	public aboveY: number | null = null;
+
 	constructor(source: Clutter.Actor, enabled: boolean) {
 		super({
 			enabled: enabled,
@@ -59,7 +62,8 @@ export class FitConstraint extends Clutter.Constraint {
 		const [sw, sh] = this.source.allocation.get_size();
 
 		const x = Math.max(0, Math.min(this.x, sw - width));
-		const y = Math.max(0, Math.min(this.y, sh - height));
+		const above = this.aboveY !== null && this.aboveY >= height && this.y + height > sh;
+		const y = above ? this.aboveY! - height : Math.max(0, Math.min(this.y, sh - height));
 		allocation.set_origin(x, y);
 	}
 }

@@ -20,6 +20,9 @@ importers:
       '@eslint/js':
         specifier: 10.0.1
         version: 10.0.1(eslint@10.12.0)
+      '@girs/atspi-2.0':
+        specifier: 5.5.0
+        version: 5.5.0
       '@girs/gda-5.0':
         specifier: 5.5.0
         version: 5.5.0
@@ -357,6 +360,9 @@ packages:
   '@girs/atk-1.0@4.9.0':
     resolution: {integrity: sha512-xLLVjyFeCoOIlTW86WmmX+An7h3hc9HT51hQh4J1VjB28BrSIlu4DL5vldIiwEFMUfJAAsTHP0TSeRj1fCrRpw==}
 
+  '@girs/atspi-2.0@5.5.0':
+    resolution: {integrity: sha512-U53Frx/Dhcg8vGT/dh2QXjIQPtPT6HH+cqSAEYoIT5c9s5cJH/kHBs1x0FXl/tYzpsjYdIGOqyJFTLEqIkr9rw==}
+
   '@girs/cairo-1.0@5.5.0':
     resolution: {integrity: sha512-lM9LG5Gntqi9xzg8X0dpWDuS9fE3fE3fAI8fuQjOVYRBNjLbJH75UkRlP7pGQ2Su9EiJxFqLGVipiS4Ez5BCuA==}
 
@@ -365,6 +371,9 @@ packages:
 
   '@girs/cogl-18@4.9.0':
     resolution: {integrity: sha512-p2AEpE7p51Bg85FztwIXbURFFRa+flwrmeiqngj7jMuJ6qbUBdS28TCEHQkruXT4+NTibZPqxm59Q12TNjX9Pw==}
+
+  '@girs/dbus-1.0@5.6.0':
+    resolution: {integrity: sha512-uekoR7oiQFaYiXWa2XGsoFM5YXZb1AraID/DHDMF1AI0p3H5rauEK0ffsmfeBrZR7wEY8m9rElxG5zizg7PhwQ==}
 
   '@girs/freetype2-2.0@4.9.0':
     resolution: {integrity: sha512-WzRbjGI34XPCRZQxf3O6BkycvoZBtgrw+6CKr6/Kt4vtc6Bq6wLNuIClqfFtKmOpcRNSLKt/uCW9IF/vbyl/dg==}
@@ -1606,6 +1615,13 @@ snapshots:
       '@girs/glib-2.0': 5.5.0
       '@girs/gobject-2.0': 5.5.0
 
+  '@girs/atspi-2.0@5.5.0':
+    dependencies:
+      '@girs/dbus-1.0': 5.6.0
+      '@girs/gjs': 5.5.0
+      '@girs/glib-2.0': 5.5.0
+      '@girs/gobject-2.0': 5.5.0
+
   '@girs/cairo-1.0@5.5.0':
     dependencies:
       '@girs/gjs': 5.5.0
@@ -1637,6 +1653,11 @@ snapshots:
       '@girs/gobject-2.0': 5.5.0
       '@girs/graphene-1.0': 4.9.0
       '@girs/mtk-18': 4.9.0
+
+  '@girs/dbus-1.0@5.6.0':
+    dependencies:
+      '@girs/gjs': 5.5.0
+      '@girs/gobject-2.0': 5.5.0
 
   '@girs/freetype2-2.0@4.9.0':
     dependencies:

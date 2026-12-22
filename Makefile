@@ -40,7 +40,7 @@ endif
 .PHONY: pot po check-pot check-po
 .PHONY: build install uninstall
 .PHONY: launch launch-settings launch-toolbox
-.PHONY: test
+.PHONY: test test-unit
 
 # Default target
 all: $(DIST_ZIP)
@@ -264,5 +264,8 @@ launch-toolbox: install
 $(DIST_DIR)/tests.tsbuildinfo: $(TESTS) tsconfig.json tsconfig.tests.json | $(DIST_DIR)
 	pnpm exec tsc -p ./tsconfig.tests.json
 
-test: $(DIST_DIR)/tests.tsbuildinfo $(DIST_ZIP) database
+test-unit: $(DIST_DIR)/tests.tsbuildinfo $(TSC)
+	node --test $(DIST_DIR)/tests/unit/caretTracker.js
+
+test: test-unit $(DIST_DIR)/tests.tsbuildinfo $(DIST_ZIP) database
 	./tests/run-tests.sh

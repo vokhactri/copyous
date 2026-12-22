@@ -1,3 +1,4 @@
+import '@girs/atspi-2.0';
 import '@girs/gda-5.0';
 import '@girs/gda-6.0';
 import '@girs/gjs';

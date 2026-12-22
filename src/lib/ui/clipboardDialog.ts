@@ -2,6 +2,7 @@ import Clutter from 'gi://Clutter';
 import GObject from 'gi://GObject';
 import Gio from 'gi://Gio';
 import Graphene from 'gi://Graphene';
+import Mtk from 'gi://Mtk';
 import Shell from 'gi://Shell';
 import St from 'gi://St';
 
@@ -19,6 +20,7 @@ import { registerClass } from '../common/gjs.js';
 import { Icon, loadIcon } from '../common/icons.js';
 import { OpenClipboardDialogBehavior } from '../common/settings.js';
 import { ClipboardEntry } from '../database/database.js';
+import { CaretTracker } from '../misc/caretTracker.js';
 import { VERSION } from '../misc/compatibility.js';
 import { Shortcut } from '../misc/shortcuts.js';
 import { ClipboardScrollView } from './clipboardScrollView.js';
@@ -263,6 +265,8 @@ export class ClipboardDialog extends Clutter.Actor {
 	private _updateCursor: boolean = true;
 	private _nextCursor: [number, number] | null = null;
 	private _cursor: [number, number] | null = null;
+	private _caret: Mtk.Rectangle | null | undefined;
+	private readonly _caretTracker: CaretTracker;
 
 	private _orientation: Clutter.Orientation = Clutter.Orientation.HORIZONTAL;
 
@@ -360,6 +364,7 @@ export class ClipboardDialog extends Clutter.Actor {
 		);
 
 		// Cursor position
+		this._caretTracker = new CaretTracker(ext);
 		(Main.inputMethod as Clutter.InputMethod).connectObject(
 			'cursor-location-changed',
 			this.updateCursor.bind(this),
@@ -402,6 +407,7 @@ export class ClipboardDialog extends Clutter.Actor {
 	}
 
 	override destroy() {
+		this._caretTracker.destroy();
 		(Main.inputMethod as Clutter.InputMethod).disconnectObject(this);
 		this._ibusManager.disconnectObject(this);
 		this.ext.settings.disconnectObject(this);
@@ -419,13 +425,23 @@ export class ClipboardDialog extends Clutter.Actor {
 	}
 
 	public toggle() {
-		if (!this.opened) this.open();
+		if (!this.opened && !this._caretTracker.pending) this.open();
 		else this.close();
 	}
 
 	public open() {
 		if (this.opened || this._closing) return;
 
+		// Wait for the caret if the focused window did not report it yet
+		if (this._caretTracker.refocus(this, this.openNow.bind(this))) return;
+
+		this.openNow();
+	}
+
+	private openNow() {
+		if (this.opened || this._closing) return;
+
+		this._caret = this._caretTracker.getCaret();
 		this._updateCursor = false;
 		this._nextCursor = this._cursor;
 
@@ -444,7 +460,9 @@ export class ClipboardDialog extends Clutter.Actor {
 		}
 
 		this._grab = grab;
-		this._monitorConstraint.index = global.display.get_current_monitor();
+		this._monitorConstraint.index = this._caret
+			? global.display.get_monitor_index_for_rect(this._caret)
+			: global.display.get_current_monitor();
 		Main.layoutManager.emit('system-modal-opened');
 
 		this._dialog.opacity = 0;
@@ -491,6 +509,7 @@ export class ClipboardDialog extends Clutter.Actor {
 	}
 
 	public close() {
+		this._caretTracker.cancelRefocus();
 		if (!this.opened) return;
 
 		this._closing = true;
@@ -712,6 +731,13 @@ export class ClipboardDialog extends Clutter.Actor {
 		const p = rect.get_bottom_right();
 		this._nextCursor = [p.x + 4, p.y + 4];
 		this._cursor = [p.x + 4, p.y + 4];
+		this._caretTracker.update(rect);
+	}
+
+	private getCursor(): [number, number] | null {
+		if (!this.ext.settings.get_boolean('show-at-cursor')) return null;
+		if (this._caret === undefined) return this._cursor;
+		return this._caret && [this._caret.x + 4, this._caret.y + this._caret.height + 4];
 	}
 
 	private updateFitConstraint() {
@@ -719,14 +745,15 @@ export class ClipboardDialog extends Clutter.Actor {
 		const showAtPointer = this.ext.settings.get_boolean('show-at-pointer');
 		if (!showAtPointer) return;
 
-		const showAtCursor = this.ext.settings.get_boolean('show-at-cursor');
-		const [x, y] = (showAtCursor ? this._cursor : null) ?? global.get_pointer();
+		const cursor = this.getCursor();
+		const [x, y] = cursor ?? global.get_pointer();
 
 		const ws = global.workspace_manager.get_active_workspace();
 		const rect = ws.get_work_area_for_monitor(this._monitorConstraint.index);
 
 		const node = this._dialog.get_theme_node();
 
+		this._fitConstraint.aboveY = cursor && this._caret ? this._caret.y - rect.y - 4 : null;
 		this._fitConstraint.x = Math.max(0, x - rect.x - node.get_margin(St.Side.LEFT) + 1);
 		this._fitConstraint.y = Math.max(0, y - rect.y - node.get_margin(St.Side.TOP) + 1);
 	}
