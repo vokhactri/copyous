@@ -87,6 +87,8 @@ export const state = {
 	onEvent: null as ((event: AtspiEvent) => void) | null,
 	grabs: 0,
 	releases: 0,
+	/** Monotonic time in milliseconds */
+	time: 0,
 };
 
 export const display = Object.assign(new Emitter(), { get_focus_window: () => state.window });
@@ -144,6 +146,7 @@ const modules: Record<string, unknown> = {
 	'gi://GLib': {
 		Error: GLibError,
 		SOURCE_REMOVE: false,
+		get_monotonic_time: () => state.time * 1000,
 		timeout_source_new: () => (state.source = new Source()),
 	},
 	'gi://Gio': {

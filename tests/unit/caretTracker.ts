@@ -51,12 +51,22 @@ function report(x: number, y: number, height = 24) {
 
 const refocus = (callback = () => {}) => tracker.refocus({} as Clutter.Actor, callback);
 
+/** Open and close the dialog. The input loses its focus until the client responds. */
+function openAndClose() {
+	tracker.suspend();
+	inputMethod.currentFocus = null;
+	Main.setActionMode(32);
+	state.time += 300;
+	Main.setActionMode(1);
+	tracker.resume();
+}
+
 /** Wait for the Electron version */
 const settle = () => new Promise((resolve) => setImmediate(resolve));
 
 beforeEach(() => {
 	tracker?.destroy();
-	Object.assign(state, { window: null, textScale: 1, userAgent: '', enabled: true, source: null });
+	Object.assign(state, { window: null, textScale: 1, userAgent: '', enabled: true, source: null, time: 0 });
 	Object.assign(inputMethod, { currentFocus: {}, preedit: false, content_purpose: 0 });
 	Main.setActionMode(1);
 	tracker = new CaretTracker({ settings, logger: console } as unknown as CopyousExtension);
@@ -105,6 +115,38 @@ test('has no caret without a focused input', () => {
 	report(700, 400);
 	inputMethod.currentFocus = null;
 	assert.equal(tracker.getCaret(), null);
+});
+
+test('keeps the caret until the client enables its input again', () => {
+	focus(wayland());
+	report(700, 400);
+	for (let i = 0; i < 5; i++) {
+		openAndClose();
+		state.time += 20;
+		assert.equal(tracker.getCaret()?.x, 700, `opened ${i + 1} times before the client responded`);
+	}
+
+	state.time += 1000;
+	assert.equal(tracker.getCaret(), null, 'the input was blurred while the dialog was open');
+	inputMethod.currentFocus = {};
+	assert.equal(tracker.getCaret()?.x, 700);
+});
+
+test('does not assume an input after closing the dialog', () => {
+	const window = wayland();
+	focus(window);
+	report(700, 400);
+	inputMethod.currentFocus = null;
+	openAndClose();
+	assert.equal(tracker.getCaret(), null, 'the window had no focused input');
+
+	inputMethod.currentFocus = {};
+	openAndClose();
+	const other = wayland();
+	focus(other);
+	assert.equal(tracker.getCaret(), null, 'other window');
+	focus(window);
+	assert.equal(tracker.getCaret(), null, 'returned from another window');
 });
 
 test('does not attribute the caret of GNOME Shell to a window', () => {
@@ -219,6 +261,31 @@ test('cancels refocusing', () => {
 	assert(refocus());
 	tracker.destroy();
 	assert.deepEqual([state.source!.destroyed, tracker.pending], [true, false]);
+});
+
+test('refocuses again after cancelling', () => {
+	const { grabs } = state;
+	focus(wayland());
+	assert(refocus());
+	inputMethod.currentFocus = null;
+	tracker.cancelRefocus();
+
+	let opened = 0;
+	assert(
+		refocus(() => opened++),
+		'waits for the client to respond',
+	);
+	assert.equal(state.grabs - grabs, 1, 'without refocusing it another time');
+	inputMethod.currentFocus = {};
+	report(300, 200);
+	state.source!.callback();
+	assert.deepEqual([opened, tracker.getCaret()?.x], [1, 300]);
+
+	focus(wayland());
+	assert(refocus());
+	tracker.cancelRefocus();
+	assert(refocus(), 'the client responded without reporting its caret');
+	assert.equal(state.grabs - grabs, 3);
 });
 
 test('does not refocus when it would interrupt the user', () => {

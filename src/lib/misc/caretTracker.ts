@@ -15,6 +15,9 @@ import { reportsUnscaledCaret, scaleCaret } from './electron.js';
 /** Time to wait for a client to report its caret after refocusing it */
 const REFOCUS_TIMEOUT = 50;
 
+/** Time that a busy client can take to enable its input again after the dialog closes */
+const ENABLE_TIMEOUT = 500;
+
 type InputMethod = Clutter.InputMethod & {
 	currentFocus: Clutter.InputFocus | null;
 	hasPreedit(): boolean;
@@ -44,6 +47,9 @@ export class CaretTracker {
 
 	private _refocused: Meta.Window | null = null;
 	private _pending: { window: Meta.Window; source: GLib.Source } | null = null;
+
+	/** Window with an input that lost the focus to the dialog, and until when its client can enable the input again */
+	private _suspended: { window: Meta.Window; deadline: number } | null = null;
 
 	constructor(private ext: CopyousExtension) {
 		this._interfaceSettings = new Gio.Settings({ schema_id: 'org.gnome.desktop.interface' });
@@ -107,6 +113,7 @@ export class CaretTracker {
 		this._unscaled = new WeakMap();
 		this._lastReport = null;
 		this._refocused = null;
+		this._suspended = null;
 	}
 
 	private focusWindowChanged() {
@@ -116,6 +123,7 @@ export class CaretTracker {
 
 		if (this._pending && this._pending.window !== window) this.cancelRefocus();
 		if (this._refocused !== window) this._refocused = null;
+		if (this._suspended?.window !== window) this._suspended = null;
 		this._accessibleCaret?.focusWindow(window);
 		this.detectScaling();
 	}
@@ -132,6 +140,33 @@ export class CaretTracker {
 	 */
 	private get isWindowFocused(): boolean {
 		return (Main.actionMode as Shell.ActionMode) === Shell.ActionMode.NORMAL;
+	}
+
+	/**
+	 * Whether an input of the focused window has focus
+	 *
+	 * The input method loses its focus while the dialog is open, and only receives it again once the client responds.
+	 * Opening the dialog again before that does not mean that the window has no input.
+	 */
+	private hasInput(window: Meta.Window): boolean {
+		if ((Main.inputMethod as InputMethod).currentFocus) return true;
+		return this._suspended?.window === window && GLib.get_monotonic_time() < this._suspended.deadline;
+	}
+
+	/**
+	 * Remember whether the focused window has an input. Must be called before the dialog takes the focus.
+	 */
+	public suspend() {
+		const window = global.display.get_focus_window();
+		const hasInput = this._enabled && this.isWindowFocused && window && this.hasInput(window);
+		this._suspended = hasInput ? { window, deadline: 0 } : null;
+	}
+
+	/**
+	 * Give the client time to enable its input again. Must be called after the dialog releases the focus.
+	 */
+	public resume() {
+		if (this._suspended) this._suspended.deadline = GLib.get_monotonic_time() + ENABLE_TIMEOUT * 1000;
 	}
 
 	private detectScaling() {
@@ -190,7 +225,7 @@ export class CaretTracker {
 		if (!this.isTracked(window)) return undefined;
 
 		const caret = this._carets.get(window);
-		if (!caret || !(Main.inputMethod as InputMethod).currentFocus) return null;
+		if (!caret || !this.hasInput(window)) return null;
 
 		const scale = this._unscaled.get(window) ? this._interfaceSettings.get_double('text-scaling-factor') : 1;
 		const buffer = window.get_buffer_rect();
@@ -216,15 +251,22 @@ export class CaretTracker {
 
 		const window = global.display.get_focus_window();
 		if (!this._enabled || !this.isWindowFocused || !this.isTracked(window)) return false;
-		if (this._carets.has(window) || this._refocused === window) return false;
+		if (this._carets.has(window) || !this.hasInput(window)) return false;
 
-		// Refocusing would discard text that is being composed
+		// Wait again if the client did not respond yet, e.g. because the previous request was cancelled
 		const inputMethod = Main.inputMethod as InputMethod;
-		if (!inputMethod.currentFocus || inputMethod.hasPreedit()) return false;
-		if (inputMethod.content_purpose === Clutter.InputContentPurpose.PASSWORD) return false;
+		if (inputMethod.currentFocus) {
+			if (this._refocused === window) return false;
 
-		this._refocused = window;
-		Main.popModal(Main.pushModal(actor, { actionMode: Shell.ActionMode.SYSTEM_MODAL }));
+			// Refocusing would discard text that is being composed
+			if (inputMethod.hasPreedit()) return false;
+			if (inputMethod.content_purpose === Clutter.InputContentPurpose.PASSWORD) return false;
+
+			this._refocused = window;
+			this.suspend();
+			Main.popModal(Main.pushModal(actor, { actionMode: Shell.ActionMode.SYSTEM_MODAL }));
+			this.resume();
+		}
 
 		const source = GLib.timeout_source_new(REFOCUS_TIMEOUT);
 		this._pending = { window, source };
@@ -239,7 +281,12 @@ export class CaretTracker {
 	}
 
 	public cancelRefocus() {
-		this._pending?.source.destroy();
+		if (!this._pending) return;
+
+		this._pending.source.destroy();
 		this._pending = null;
+
+		// The client might still have to report its caret
+		this._refocused = null;
 	}
 }

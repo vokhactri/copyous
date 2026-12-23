@@ -448,6 +448,7 @@ export class ClipboardDialog extends Clutter.Actor {
 		// Capture whether the focused application is a terminal
 		this.ext.clipboardManager?.savePasteTarget();
 
+		this._caretTracker.suspend();
 		const grab = Main.pushModal(this, { actionMode: Shell.ActionMode.SYSTEM_MODAL }) as Clutter.Grab;
 		// GNOME 50 (Mutter 18) removed get_seat_state()/GrabState in favor of is_revoked()
 		const grabFailed =
@@ -456,6 +457,7 @@ export class ClipboardDialog extends Clutter.Actor {
 				: (grab as Clutter.Grab & { get_seat_state(): number }).get_seat_state() !== 3; // Clutter.GrabState.ALL
 		if (grabFailed) {
 			Main.popModal(grab);
+			this._caretTracker.resume();
 			return;
 		}
 
@@ -553,6 +555,7 @@ export class ClipboardDialog extends Clutter.Actor {
 			mode,
 			onComplete: () => {
 				Main.popModal(this._grab);
+				this._caretTracker.resume();
 				this._grab = null;
 				this._closing = false;
 				this.hide();
