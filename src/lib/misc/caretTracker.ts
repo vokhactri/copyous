@@ -39,6 +39,8 @@ export class CaretTracker {
 
 	/** Last caret reported by each Wayland window */
 	private _carets = new WeakMap<Meta.Window, WindowCaret>();
+	/** Caret of each Wayland window that might belong to the previous window instead */
+	private _uncertain = new WeakMap<Meta.Window, WindowCaret>();
 	private _lastReport: { window: Meta.Window; rect: Graphene.Rect } | null = null;
 
 	/** Whether the caret of a Wayland window lacks the text scale, or undefined if it is not known yet */
@@ -110,6 +112,7 @@ export class CaretTracker {
 		this._accessibleCaret?.destroy();
 		this._accessibleCaret = null;
 		this._carets = new WeakMap();
+		this._uncertain = new WeakMap();
 		this._unscaled = new WeakMap();
 		this._lastReport = null;
 		this._refocused = null;
@@ -193,13 +196,13 @@ export class CaretTracker {
 
 		// Mutter can repeat the caret of the previous window after another window receives focus
 		const last = this._lastReport;
-		if (!this._pending && last && last.window !== window && last.rect.equal(rect)) return;
-		this._lastReport = { window, rect: new Graphene.Rect().init_from_rect(rect) };
+		const uncertain = !this._pending && last && last.window !== window && last.rect.equal(rect);
+		if (!uncertain) this._lastReport = { window, rect: new Graphene.Rect().init_from_rect(rect) };
 
 		if (!this.isTracked(window)) return;
 
 		const buffer = window.get_buffer_rect();
-		this._carets.set(window, {
+		(uncertain ? this._uncertain : this._carets).set(window, {
 			x: rect.get_x() - buffer.x,
 			y: rect.get_y() - buffer.y,
 			height: rect.get_height(),
@@ -272,6 +275,11 @@ export class CaretTracker {
 		this._pending = { window, source };
 		source.set_callback(() => {
 			this._pending = null;
+
+			// The client would have reported another caret, but it does not repeat a caret that did not change
+			const uncertain = this._uncertain.get(window);
+			if (uncertain && !this._carets.has(window)) this._carets.set(window, uncertain);
+
 			if (global.display.get_focus_window() === window && this.isWindowFocused) callback();
 			return GLib.SOURCE_REMOVE;
 		});

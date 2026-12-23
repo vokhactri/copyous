@@ -246,6 +246,20 @@ test('accepts the same caret as the previous window after refocusing', () => {
 	assert.equal(tracker.getCaret()?.x, 300);
 });
 
+test('uses the same caret as the previous window if refocusing does not report another one', () => {
+	for (const other of [false, true]) {
+		focus(wayland());
+		report(300, 200);
+		focus(wayland());
+		report(300, 200);
+		assert.equal(tracker.getCaret(), null, 'could belong to the previous window');
+		assert(refocus());
+		if (other) report(500, 600);
+		state.source!.callback();
+		assert.equal(tracker.getCaret()?.x, other ? 500 : 300);
+	}
+});
+
 test('cancels refocusing', () => {
 	const window = wayland();
 	focus(window);
