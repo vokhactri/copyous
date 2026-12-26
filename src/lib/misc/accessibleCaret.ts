@@ -10,9 +10,6 @@ const ACTIVATE = 'window:activate';
 const DEACTIVATE = 'window:deactivate';
 const EVENTS = [FOCUSED, CARET_MOVED, ACTIVATE, DEACTIVATE];
 
-/** Draws the title bars of X11 windows, and is activated separately from the application that owns the window */
-const X11_FRAMES = 'mutter-x11-frames';
-
 /** Maximum height of an empty input for which the caret position can be derived from the input itself */
 const MAX_INPUT_HEIGHT = 64;
 
@@ -35,8 +32,12 @@ export class AccessibleCaret {
 	/** Last accessible of the window with a caret, since later events can come from widgets without text */
 	private _lastText: Atspi.Accessible | null = null;
 
-	/** Active application according to AT-SPI, and the last accessible in it that received focus */
-	private _active: { app: Atspi.Accessible; source: Atspi.Accessible | null } | null = null;
+	/**
+	 * Active applications according to AT-SPI, and the last accessible in each that received focus.
+	 *
+	 * There can be more than one, since Mutter draws the title bars of X11 windows using a separate application.
+	 */
+	private readonly _active = new Map<Atspi.Accessible, Atspi.Accessible | null>();
 
 	constructor() {
 		// The magnifier expects to be the first to initialize AT-SPI, otherwise it never registers its own listeners
@@ -49,7 +50,7 @@ export class AccessibleCaret {
 
 	destroy() {
 		for (const event of EVENTS) this._listener.deregister(event);
-		this._active = null;
+		this._active.clear();
 		this.clear();
 	}
 
@@ -66,23 +67,27 @@ export class AccessibleCaret {
 		this._lastText = null;
 	}
 
+	/**
+	 * Must not query the client. AT-SPI blocks GNOME Shell until the client responds, while the client can be waiting for
+	 * GNOME Shell to draw its next frame.
+	 */
 	private onEvent(event: Atspi.Event) {
-		// A client can focus its input before Mutter focuses its window. Track the active application separately, so that
+		// A client can focus its input before Mutter focuses its window. Track the active applications separately, so that
 		// the first input is not lost.
 		if (event.type === ACTIVATE) {
-			if (this.getName(event.sender) !== X11_FRAMES) this._active = { app: event.sender, source: null };
+			this._active.set(event.sender, null);
 			return;
 		}
 
 		if (event.type === DEACTIVATE) {
-			if (event.sender === this._active?.app) this._active = null;
+			this._active.delete(event.sender);
 			return;
 		}
 
 		// Opening the dialog temporarily blurs the input. Ignore it here, since the focus is verified in getCaret.
 		if (event.type === FOCUSED && !event.detail1) return;
 
-		if (this._active && event.sender === this._active.app) this._active.source = event.source;
+		if (this._active.has(event.sender)) this._active.set(event.sender, event.source);
 
 		const window = global.display.get_focus_window();
 		if (window?.get_client_type() !== Meta.WindowClientType.X11) return;
@@ -101,23 +106,26 @@ export class AccessibleCaret {
 			if (caret) return caret;
 		}
 
-		if (!this._active?.source || candidates.has(this._active.source)) return null;
+		for (const [app, source] of this._active) {
+			if (!source || candidates.has(source)) continue;
 
-		// Match by name, since the AT-SPI proxy of a Flatpak has a different PID than its window
-		if (this.getName(this._active.app) !== window.get_wm_class()) return null;
+			// Match by name, since the AT-SPI proxy of a Flatpak has a different PID than its window
+			if (this.getName(app) !== window.get_wm_class()) continue;
 
-		const caret = this.getSourceCaret(this._active.source, window);
-		if (caret) {
+			const caret = this.getSourceCaret(source, window);
+			if (!caret) continue;
+
 			this._window = window;
-			this._source = this._active.source;
+			this._source = source;
+			return caret;
 		}
 
-		return caret;
+		return null;
 	}
 
-	private getName(app: Atspi.Accessible | null): string | null {
+	private getName(app: Atspi.Accessible): string | null {
 		try {
-			return app?.get_name() ?? null;
+			return app.get_name();
 		} catch {
 			// The client closed or stopped responding
 			return null;

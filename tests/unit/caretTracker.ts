@@ -424,3 +424,18 @@ test('forgets the X11 application when it is deactivated', () => {
 	focus(x11());
 	assert.equal(tracker.getCaret(), null);
 });
+
+test('does not query applications while handling their events', () => {
+	let queries = 0;
+	const app = { get_name: () => (++queries, 'TelegramDesktop') };
+	const input = createInput(900, 1300);
+	const source = new Proxy(input, { get: (target, key) => (++queries, Reflect.get(target, key)) });
+	for (const window of [wayland(), x11()]) {
+		focus(window);
+		send('window:activate', app);
+		send(FOCUSED, app, source);
+		send(CARET_MOVED, app, source);
+		send('window:deactivate', app);
+	}
+	assert.equal(queries, 0);
+});
